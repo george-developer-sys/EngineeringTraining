@@ -1,7 +1,19 @@
+# 环境与依赖
 .venv/
 __pycache__/
+*.egg-info/
+
+# 密钥（只提交 .env.example）
 .env
+
+# 原始资料与生成产物：体积大且属数据，不进仓库，结项时随压缩包归档
 data/raw/
 output/
-*.log
+
+# 工具与 IDE 产物
+.idea/
+.qoder-credits/
+.ruff_cache/
+.pytest_cache/
 volumes/
+*.log

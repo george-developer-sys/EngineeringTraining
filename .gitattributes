@@ -1,0 +1,10 @@
+# 统一换行符，避免 Windows 的 core.autocrlf 把 LF 改成 CRLF 而损坏文本文件
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.exe binary
+*.mp4 binary

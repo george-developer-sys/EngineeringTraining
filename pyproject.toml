@@ -1,13 +1,34 @@
 [project]
 name = "engineeringtraining"
 version = "0.1.0"
-description = "Add your description here"
+description = "教学辅助 Agent —— 面向高校备课与命题场景的 RAG + MCP + Skill 系统（安徽工业大学企业项目实训）"
 readme = "README.md"
 authors = [
     { name = "lindu", email = "linduoracle@gmail.com" }
 ]
-requires-python = ">=3.12"
-dependencies = []
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "langchain>=1.7,<2",
+    "langchain-core>=1.9,<2",
+    "langchain-openai>=1.8,<2",
+    "langchain-community>=0.4,<0.5",
+    "langchain-classic>=1.1,<2",
+    "langchain-text-splitters>=1.2,<2",
+    "langchain-milvus>=0.4,<0.5",
+    "pymilvus>=3.0,<4",
+    "python-dotenv>=1.2",
+    "pypdf>=6.0",
+    "docx2txt>=0.10",
+    "markdown>=3.10",
+    "tiktoken>=0.12",
+    "python-docx>=1.2",
+    "tenacity>=9.0",
+    # 版本三角：fastmcp 4.x / 2.14 / 2.13 与 langchain-mcp-adapters 都无法共存，
+    # 只有 3.x 同时满足 mcp<2 与 py-key-value-aio>=0.4（详见 实训D1-D9任务与操作步骤.md §6）
+    "fastmcp==3.2.4",
+    "mcp>=1.30,<2",
+    "langchain-mcp-adapters>=0.3,<0.4",
+]
 
 [project.scripts]
 engineeringtraining = "engineeringtraining:main"
