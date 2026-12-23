@@ -268,6 +268,7 @@ pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementati
     # via cffi
 pydantic==2.14.4
     # via
+    #   engineeringtraining
     #   fastmcp
     #   langchain
     #   langchain-classic
