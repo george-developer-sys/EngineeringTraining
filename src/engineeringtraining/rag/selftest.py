@@ -5,6 +5,7 @@ R1 评审要求"10 条典型问题的召回结果可复现"，所以问题集写
 """
 
 import datetime as dt
+import re
 import warnings
 
 from langchain_milvus import Milvus
@@ -14,6 +15,25 @@ from engineeringtraining.config import COLLECTION, DOCS_DIR, MILVUS_URI, get_emb
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 TOP_K = 3
+
+SECRET_HINTS = ("ACCESS_KEY", "SECRET_ACCESS_KEY", "PASSWORD", "MINIO_ROOT")
+
+PRIV_IP = re.compile(r"\b(?:10|172\.(?:1[6-9]|2\d|3[01])|192\.168)(?:\.\d{1,3}){2,3}\b")
+
+
+def redact(text: str) -> str:
+    """隐去教材原文里的凭据与内网地址——方案 3.3.3 禁止把它们提交进仓库。
+
+    课件本身带了一份 compose 配置示例，检索摘录会原样把它带出来，所以脱敏必须
+    发生在写文档之前，而不是事后手改（手改会让文档与代码产出对不上）。
+    """
+    out = []
+    for ln in text.splitlines():
+        if any(h in ln.upper() for h in SECRET_HINTS):
+            # 只替换冒号后的第一个 token（口令值）；用 \S+$ 会误伤同一行尾部的中文注释
+            ln = re.sub(r"(:\s*)\S+", r"\1<已隐去>", ln, count=1)
+        out.append(PRIV_IP.sub("<虚拟机IP>", ln))
+    return "\n".join(out)
 
 # (问题, 期望命中的文件名片段, 类型)
 CASES = [
@@ -28,6 +48,7 @@ CASES = [
     ("本次实训的考核成绩是怎么构成的？", "企业项目实训方案", "factual"),
     ("docker-compose 部署 Redis 集群要改哪些配置？", "Redis 集群", "procedural"),
 ]
+
 
 
 def hit(source: str, expect) -> bool:
@@ -93,7 +114,7 @@ def main() -> str:
                 f"**Top{j}｜{d.metadata['source']}{loc}｜相关度 {s:.4f}**",
                 "",
                 "```",
-                d.page_content[:400],
+                redact(d.page_content[:400]),
                 "```",
                 "",
             ]

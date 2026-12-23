@@ -12,7 +12,7 @@ import sys
 
 from langchain_milvus import Milvus
 
-from engineeringtraining.config import COLLECTION, DATA_DIR, DOCS_DIR, MILVUS_URI, OUTPUT_DIR, get_embeddings
+from engineeringtraining.config import (COLLECTION, DATA_DIR, DOCS_DIR, MILVUS_URI, MILVUS_URI_DISPLAY, OUTPUT_DIR, get_embeddings)
 from engineeringtraining.rag.loaders import load_all
 from engineeringtraining.rag.splitter import SCHEMES, make_splitter, render_markdown, split_all, validate_probes
 
@@ -106,7 +106,7 @@ def write_doc(rows: list[dict], load_report: list[dict], chunks: list, count: in
 
 | 项 | 值 |
 |---|---|
-| Milvus 地址 | `{MILVUS_URI}` |
+| Milvus 地址 | `{MILVUS_URI_DISPLAY}`（实际值在 `.env`，不入库） |
 | 集合名 | `{COLLECTION}` |
 | 嵌入模型 | `{json.dumps({'model': __import__('os').environ.get('EMBED_MODEL'), 'dim': int(__import__('os').environ.get('EMBED_DIM'))}, ensure_ascii=False)}` |
 | 索引 | HNSW，`M=16`，`efConstruction=200` |

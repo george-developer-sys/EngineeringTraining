@@ -1,4 +1,5 @@
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -44,6 +45,8 @@ def get_embeddings() -> OpenAIEmbeddings:
 
 
 MILVUS_URI = os.environ["MILVUS_URI"]
+# 写进文档时一律用脱敏形式：方案 3.3.3 禁止把内网地址提交到仓库
+MILVUS_URI_DISPLAY = re.sub(r"//[^/]+:", "//<虚拟机IP>:", MILVUS_URI)
 COLLECTION = os.environ.get("MILVUS_COLLECTION", "course_kb")
 
 # MCP 服务地址。本机跑服务用 127.0.0.1；放到虚拟机上时改成对应 IP 并放行端口

@@ -288,7 +288,7 @@ def main() -> None:
         "| 项 | 状态 |",
         "|---|---|",
         f"| Python | 3.12（`.python-version`） |",
-        f"| Milvus | `192.168.68.128:19530`，集合 `course_kb` |",
+        f"| Milvus | 见 `.env` 的 `MILVUS_URI`（内网地址不入库），集合 `course_kb` |",
         f"| 向量数 | {len(load_all(verbose=False)[0])} 段文档切片后入库（详见 docs/切片方案说明.md） |",
         "| 依赖 | `requirements.txt`（由 uv.lock 导出） |",
         "",
