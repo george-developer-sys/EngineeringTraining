@@ -9,6 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data" / "raw"
 OUTPUT_DIR = PROJECT_ROOT / "output"
 LOG_DIR = PROJECT_ROOT / "logs"
+DOCS_DIR = PROJECT_ROOT / "docs"
 
 # 显式指向项目根的 .env：裸 load_dotenv() 按当前工作目录查找，换种启动方式就读不到
 load_dotenv(PROJECT_ROOT / ".env")
