@@ -2,6 +2,7 @@
 name: lecture-note
 description: 按指定主题或章节生成结构化教学讲义。教师说"写一份讲义/课件讲稿/讲解某章"时使用。
 version: 1.0
+requires_topic: true
 ---
 
 # 前置条件

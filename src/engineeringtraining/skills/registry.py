@@ -24,6 +24,10 @@ def parse_skill(md: Path) -> dict:
                 k, v = line.split(":", 1)
                 meta[k.strip()] = v.strip().strip("\"'")
     meta.setdefault("name", md.parent.name)
+    # 前置条件用 frontmatter 声明，交给代码判断而不是让模型自由裁量（见 router.dispatch）
+    meta["requires_topic"] = meta.get("requires_topic", "true").lower() == "true"
+    raw_extra = meta.get("requires_extra", "")
+    meta["requires_extra"] = [x.strip() for x in raw_extra.strip().strip("[]").split(",") if x.strip()]
     meta["body"] = raw[fm.end():].strip() if fm else raw.strip()
     meta["path"] = str(md)
     # 缺段就报警：SKILL.md 少一段，模型就少一段可执行规范，评审时会被问住

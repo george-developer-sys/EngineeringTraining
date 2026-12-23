@@ -9,7 +9,7 @@ import warnings
 
 from langchain_milvus import Milvus
 
-from engineeringtraining.config import COLLECTION, DATA_DIR, MILVUS_URI, get_embeddings
+from engineeringtraining.config import COLLECTION, DOCS_DIR, MILVUS_URI, get_embeddings
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
@@ -21,13 +21,19 @@ CASES = [
     ("chunk_overlap 起什么作用？", "RecursiveCharacterTextSplitter", "factual"),
     ("RecursiveCharacterTextSplitter 是怎么一步步拆分的？", "RecursiveCharacterTextSplitter", "procedural"),
     ("Docker 的数据卷有哪些类型，各用于什么场景？", "Docker使用手册", "factual"),
-    ("etcd 在 Milvus 架构里承担什么职责？", "Milvus 2.6", "factual"),
+    ("etcd 在 Milvus 架构里承担什么职责？", ["Milvus 2.6", "单实例docker配置说明"], "factual"),
     ("为什么 Milvus 单机版必须配 MinIO？", "单实例docker配置说明", "reasoning"),
     ("Runnable 协议的 invoke/batch/stream 有什么区别？", "Runnable协议与链", "factual"),
     ("IVF_FLAT 索引适合什么规模和什么诉求的场景？", "Milvus 2.6", "factual"),
     ("本次实训的考核成绩是怎么构成的？", "企业项目实训方案", "factual"),
     ("docker-compose 部署 Redis 集群要改哪些配置？", "Redis 集群", "procedural"),
 ]
+
+
+def hit(source: str, expect) -> bool:
+    """期望可以是单个文件名片段，也可以是多个（同一事实散落在几份教材里）。"""
+    wants = [expect] if isinstance(expect, str) else list(expect)
+    return any(w in source for w in wants)
 
 
 def main() -> str:
@@ -59,7 +65,7 @@ def main() -> str:
     detail = []
     for i, (q, expect, kind) in enumerate(CASES, 1):
         found = vs.similarity_search_with_relevance_scores(q, k=TOP_K)
-        ok = any(expect in d.metadata["source"] for d, _ in found)
+        ok = any(hit(d.metadata["source"], expect) for d, _ in found)
         hits += ok
         score = found[0][1] if found else 0.0
         lines.append(f"| {i} | {q} | {expect} | {kind} | {'✅' if ok else '❌'} | {score:.4f} |")

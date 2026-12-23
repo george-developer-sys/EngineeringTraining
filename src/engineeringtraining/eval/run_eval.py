@@ -58,8 +58,8 @@ def prevalidate(cases):
 def answer_with(case, cfg):
     """检索一律走 tune 的本地 numpy 索引。
 
-    原因：本机在 deepseek（LLM）与 dashscope（嵌入）两个主机之间交替请求时，
-    每次都要重付约 42 秒的 IPv6 回落开销。30 条用例 × 2 配置交替调用会直接超时。
+    原因：避免检索反复走网络。30 条用例 × 2 配置就是上百次查询，
+    而本机出网首连开销可观（DNS 返回 TUN 代理的 fake-ip），逐次远程嵌入会让实验超时。
     改成"嵌入全部命中本地缓存 + 余弦本地计算"后，本脚本只剩单主机的 LLM 连续调用。
     """
     pairs = index.search(case["question"], k=cfg["k"])
@@ -310,7 +310,7 @@ def main() -> None:
         "",
         "| 项 | 操作 | 预期 | 结果 |",
         "|---|---|---|---|",
-        "| Attu 可见入库数据 | Attu 连接集合 `course_kb` → Data | 153 行，`vector` 维度 1024 | 待人工 |",
+        f"| Attu 可见入库数据 | Attu 连接集合 `course_kb` → Data | {len(index.meta)} 行，`vector` 维度 {index.V.shape[1]} | 待人工 |",
         "| Attu 向量检索 | Vector Search 粘贴某段原文 | Top1 即该段自身 | 待人工 |",
         "| Word 排版 | 打开 `output/*_讲义.docx` | 标题层级正确、中文宋体、参考文献悬挂缩进 | 待人工 |",
         "| 跨机 MCP | 虚拟机放行 8000 后从 Windows 连接 | `list_tools()` 返回 3 个工具 | 待人工 |",

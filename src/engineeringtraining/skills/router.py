@@ -32,14 +32,26 @@ def route(user_input: str) -> RouteResult:
 
 
 def dispatch(user_input: str) -> tuple[RouteResult, str | None]:
-    """返回 (路由结果, 需要向用户追问的话术)。追问话术为 None 表示可以直接执行。"""
+    """返回 (路由结果, 需要向用户追问的话术)。None 表示可以直接执行。
+
+    要不要追问由 SKILL.md frontmatter 里声明的 requires_topic / requires_extra 决定，
+    不采信模型自报的 confidence 与 missing_slots：实测同一句"整理成一份讲义"，
+    不同模型会给 confidence=0 或 confidence=96，把它当闸门会把正常请求全部拦掉。
+    模型的 missing_slots 只在已声明的 required 集合内生效。
+    """
+    skills = load_all()
     r = route(user_input)
-    if r.skill == "none" or r.confidence < MIN_CONFIDENCE:
-        return r, "这个需求不在我已有的技能范围内（我可做：讲义、知识点提取、试卷、教案）。请说明要生成哪一类。"
-    if r.missing_slots:
-        return r, "开始之前需要补充：" + "、".join(r.missing_slots) + "。"
-    if not r.topic:
-        return r, "请给出具体章节或主题，否则我无法检索教材。"
+    if r.skill == "none" or r.skill not in skills:
+        return r, ("这个需求不在我已有的技能范围内（我可做："
+                   + "、".join(skills) + "）。请说明要生成哪一类。")
+    s = skills[r.skill]
+    need = []
+    if s["requires_topic"] and not r.topic.strip():
+        need.append("主题或章节范围")
+    need += [x for x in s["requires_extra"] if x in r.missing_slots or not r.topic.strip()]
+    need = list(dict.fromkeys(need))
+    if need:
+        return r, "开始之前需要补充：" + "、".join(need) + "。"
     return r, None
 
 
@@ -48,6 +60,7 @@ if __name__ == "__main__":
         "按第三章的知识点生成一份课堂测验",
         "把 Milvus 的存算分离整理成一份讲义",
         "列一下 Docker 数据卷的考点",
+        "把我粘的这段教材原文按认知顺序重新排一下，不要改写里面的数字和命令",
         "给我写个教案",                       # 缺课时/对象，应触发追问
         "今天下午天气怎么样",                  # 应路由到 none
         "帮我把这份简历改一下",                # 应路由到 none

@@ -9,7 +9,7 @@ Agent 按 Skill 规范路由业务流程，产出标准 Markdown 并导出为带
 
 - Python 3.12（`requires-python = ">=3.12,<3.13"`）
 - Milvus 单机版（Docker Compose，`docker compose up -d` 后等三个容器都变 `healthy`）
-- 大模型 API：DeepSeek（对话）+ 阿里云百炼（嵌入）
+- 大模型 API：老师下发的统一网关（硅基流动），对话与嵌入共用一把 Key
 
 ## 快速开始
 

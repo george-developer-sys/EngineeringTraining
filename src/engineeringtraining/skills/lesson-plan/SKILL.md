@@ -2,6 +2,8 @@
 name: lesson-plan
 description: 生成一节课的教案，含教学目标、重难点、时间分配、教学过程与板书设计。教师说"写教案/备课方案/教学设计"时使用。
 version: 1.0
+requires_topic: true
+requires_extra: [课时长度, 授课对象]
 ---
 
 # 前置条件

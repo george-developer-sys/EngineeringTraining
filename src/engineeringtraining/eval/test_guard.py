@@ -171,7 +171,7 @@ check("语料外的探针词被剔除", "Milvus" in kept_p and "Redis" not in ke
 from engineeringtraining.skills.registry import REQUIRED_SECTIONS, SKILLS_DIR, load_all
 
 skills = load_all()
-check("四个 Skill 全部加载", len(skills) == 4, f"{list(skills)}")
+check("五个 Skill 全部加载", len(skills) == 5, f"{list(skills)}")
 check("Skill 目录指向包内而非 CWD", SKILLS_DIR == Path(__file__).resolve().parents[1] / "skills", str(SKILLS_DIR))
 for name, s in skills.items():
     check(f"{name} 四段结构完整", not s["missing_sections"], f"缺 {s['missing_sections']}")

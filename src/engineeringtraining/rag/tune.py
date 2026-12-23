@@ -24,7 +24,7 @@ from pymilvus import MilvusClient
 from engineeringtraining.config import COLLECTION, DOCS_DIR, MILVUS_URI, OUTPUT_DIR, get_embeddings, get_llm
 from engineeringtraining.rag.loaders import load_all
 from engineeringtraining.rag.rag_chain import render_context
-from engineeringtraining.rag.selftest import CASES
+from engineeringtraining.rag.selftest import CASES, hit
 from engineeringtraining.rag.store import dedupe
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -149,9 +149,10 @@ file_names = list(corpus_text)
 def validate(cases):
     valid, invalid = [], []
     for q, expect, probe, kind in cases:
-        matched = [n for n in file_names if expect in n]
+        wants = [expect] if isinstance(expect, str) else list(expect)
+        matched = [n for n in file_names if any(w in n for w in wants)]
         if not matched:
-            invalid.append((q, expect, f"没有文件名包含「{expect}」"))
+            invalid.append((q, expect, f"没有文件名包含 {wants}"))
             continue
         if probe and not any(probe in corpus_text.get(n, "") for n in matched):
             invalid.append((q, expect, f"「{matched[0]}」正文中不含关键词「{probe}」"))
@@ -183,12 +184,12 @@ def run_config(name, k, use_dedupe, use_rewrite):
         query = rewrite(q) if use_rewrite else q
         found = [d for d, _ in index.search(query, k=k)]
         kept = dedupe(found) if use_dedupe else found
-        hit = any(expect in d.metadata["source"] for d in found)
-        top1 = bool(kept) and expect in kept[0].metadata["source"]
-        hits += hit
+        is_hit = any(hit(d.metadata["source"], expect) for d in found)
+        top1 = bool(kept) and hit(kept[0].metadata["source"], expect)
+        hits += is_hit
         empties += not kept
         ctx_chars += sum(len(d.page_content) for d in kept)
-        rows.append((q, query if use_rewrite else "", expect, hit, top1, len(kept),
+        rows.append((q, query if use_rewrite else "", expect, is_hit, top1, len(kept),
                      found[0].metadata["source"] if found else "—"))
     n = len(VALID_CASES)
     return {
@@ -231,15 +232,15 @@ def threshold_analysis():
 def prepare() -> None:
     """按主机分批完成所有远程调用。
 
-    实测：本机对同一 API 主机的连续调用只有首连约 42 秒（DNS 返回 AAAA 记录但 IPv6 链路
-    不通，每候选地址白等 21 秒才回落 IPv4）；**但一旦在 deepseek 与 dashscope 两主机之间
-    交替，每次调用都会退化成 42 秒**。所以这里严格分组：先做完全部查询改写（LLM 主机），
-    再做完整部嵌入（百炼主机），之后的检索全部走本地 numpy，拒答判定再回到 LLM 主机。
+    实测：本机 DNS 返回的是 TUN 代理的 fake-ip（198.18.0.0/15 段），到外部 API 的
+    首连开销可达 42 秒；当对话与嵌入**分属两个主机**时，交替请求会让每次调用都退化成
+    42 秒。所以这里仍按主机分组：先做完全部查询改写，再做完整部嵌入，之后检索全走本地
+    numpy，拒答判定回到 LLM。当前网关对话与嵌入同源，交替问题已不明显，分组保留是防御性的。
     混着跑本实验的 36 次调用要 25 分钟，分组后约 100 秒。
     """
     t0 = time.time()
     todo = [q for q, *_ in VALID_CASES if q not in _rw_cache] + [q for q, _ in VALID_REFUSE if q not in _rw_cache]
-    print(f"阶段1 查询改写（LLM 主机）：待处理 {len(todo)} 条", flush=True)
+    print(f"阶段1 查询改写：待处理 {len(todo)} 条", flush=True)
     for n, q in enumerate(todo, 1):
         rewrite(q)
         print(f"  rw {n}/{len(todo)}  累计 %.0fs" % (time.time() - t0), flush=True)
@@ -247,7 +248,7 @@ def prepare() -> None:
     need = {q for q, *_ in VALID_CASES} | {q for q, _ in VALID_REFUSE} | set(_rw_cache.values())
     todo = [t for t in need if t not in _emb_cache]
     t1 = time.time()
-    print(f"\n阶段2 文本嵌入（百炼主机）：待处理 {len(todo)} 条", flush=True)
+    print(f"\n阶段2 文本嵌入：待处理 {len(todo)} 条", flush=True)
     for n, t in enumerate(todo, 1):
         embed(t)
         print(f"  emb {n}/{len(todo)}  累计 %.0fs" % (time.time() - t1), flush=True)
@@ -258,7 +259,7 @@ def separation() -> dict:
     pos, neg = [], []
     for q, expect, _ in VALID_CASES:
         for d, s in index.search(q, k=len(index.meta)):
-            (pos if expect in d.metadata["source"] else neg).append(s)
+            (pos if hit(d.metadata["source"], expect) else neg).append(s)
     pos, neg = np.array(pos), np.array(neg)
     return {
         "pos_n": len(pos), "neg_n": len(neg),
@@ -275,6 +276,7 @@ def top1_gate() -> dict:
     """对 Top1 分数设门限的效果：这是可用的那个杠杆，与逐块阈值不同。"""
     fact = [index.search(q, k=1)[0][1] for q, *_ in VALID_CASES]
     refu = [index.search(q, k=1)[0][1] for q, _ in VALID_REFUSE]
+    globals()["refu_top1"] = refu
     return {
         "fact_min": round(min(fact), 3), "fact_median": round(float(np.median(fact)), 3),
         "refu_max": round(max(refu), 3), "refu_median": round(float(np.median(refu)), 3),
@@ -395,14 +397,18 @@ def main() -> None:
     for g, fk, ft, rk, rt in gate["table"]:
         doc.append(f"| {g} | {fk}/{ft} | {rk}/{rt} |")
     g55 = gate["table"][1]
+    gate_val = g55[0]
+    slipped = [(q, round(s, 3)) for q, s in
+               zip([q for q, _ in VALID_REFUSE], refu_top1) if s >= gate_val]
     doc += [
         "",
         f"选定 **gate = 0.55**（`rag.store.WEAK_GATE`）：误杀 {g55[1]}/{g55[2]} 条正常题，"
         f"拦下 {g55[3]}/{g55[4]} 条应拒答题。已落地在 `store.search_with_gate()` 与 "
         "`rag_chain.answer()`：低于门限直接返回拒答话术、不进模型，既省一次调用也堵住硬编。",
         "",
-        "唯一漏网的是“张三同学这次实训的考核成绩”（Top1 0.611），因为“实训成绩”"
-        "确实在语料里。这类要靠内容层判否而非分数层，所以答案约束 Prompt 仍保留。",
+        "分数层拦不住的是这几条（Top1 高于门限，说明语料里确实有相关词）："
+        + ("、".join(f"“{q}”（{s:.3f}）" for q, s in slipped) if slipped else "无")
+        + "。这类要靠内容层判否而非分数层，所以答案约束 Prompt 必须保留。",
         "",
         "## 四、逐条明细（选定 C4）",
         "",

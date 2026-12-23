@@ -2,6 +2,7 @@
 name: exam-paper
 description: 按章节或知识点生成一套试卷及参考答案与评分要点。教师说"出题/测验/考试卷/课堂练习"时使用。
 version: 1.0
+requires_topic: true
 ---
 
 # 前置条件

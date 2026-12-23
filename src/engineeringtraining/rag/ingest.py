@@ -19,9 +19,9 @@ from engineeringtraining.rag.splitter import SCHEMES, make_splitter, render_mark
 # 选定参数：依据见 docs/切片方案说明.md（由本脚本自动生成，不要手改数字）
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
-# 阿里云百炼 text-embedding-v4 单批上限是 10 条（不是 OpenAI 的 2048），
-# 超了直接 400 InternalError.Algo.InvalidParameter: batch size ... should not be larger than 10
-BATCH = 10
+# 硅基流动 Qwen3-Embedding-8B 实测单批 64 条仍正常（百炼 text-embedding-v4 的上限是 10 条），
+# 这里取 32 兼顾吞吐与失败重放成本
+BATCH = 32
 
 
 def build(append: bool = False) -> tuple[Milvus, list, list[dict], list[dict]]:
@@ -133,9 +133,9 @@ def write_doc(rows: list[dict], load_report: list[dict], chunks: list, count: in
 
 ## 六、调用限制
 
-百炼 `text-embedding-v4` 单批上限 **10 条**（非 OpenAI 的 2048），超过返回
-`400 InternalError.Algo.InvalidParameter: batch size ... should not be larger than 10`。
-本脚本 `BATCH = 10`。
+不同网关的单批上限差别很大：原先用的百炼 `text-embedding-v4` 只允许 **10 条**
+（超出返回 `400 ... batch size ... should not be larger than 10`），
+而当前网关的 Qwen3-Embedding-8B 实测 64 条仍正常。本脚本取 `BATCH = {BATCH}`。
 
 ## 七、增量更新流程
 

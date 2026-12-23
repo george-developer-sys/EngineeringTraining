@@ -2,6 +2,7 @@
 name: knowledge-extract
 description: 从指定主题或章节中提取知识点清单并给出定义。教师说"列知识点/考点/提纲摘要"时使用。
 version: 1.0
+requires_topic: true
 ---
 
 # 前置条件

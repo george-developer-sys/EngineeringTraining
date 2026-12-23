@@ -28,3 +28,5 @@
 {"id": 28, "type": "tool_error", "question": "read_chapter 传入空关键词", "tool": "read_chapter", "args": {"file_name": "Runnable协议与链.md", "keyword": ""}, "expect": "json_error"}
 {"id": 29, "type": "tool_error", "question": "read_chapter 传入目录穿越路径", "tool": "read_chapter", "args": {"file_name": "../../etc/passwd", "keyword": "root"}, "expect": "json_error"}
 {"id": 30, "type": "tool_error", "question": "chapter_stats 传入空文件名", "tool": "chapter_stats", "args": {"file_name": ""}, "expect": "json_error"}
+{"id": 31, "type": "routing", "question": "把这段 Docker 教材原文按认知顺序重新排版，不要改动里面的命令", "expect_skill": "textbook-relayout"}
+{"id": 32, "type": "routing", "question": "帮我写一份教案", "expect_skill": "lesson-plan", "expect_missing": true}
