@@ -1,0 +1,30 @@
+{"id": 1, "type": "factual", "question": "Milvus 的存储层由哪几部分组成？", "expect_source": "Milvus 2.6", "expect_keywords": ["MinIO", "对象存储"]}
+{"id": 2, "type": "factual", "question": "chunk_overlap 起什么作用？", "expect_source": "RecursiveCharacterTextSplitter", "expect_keywords": ["overlap", "重叠"]}
+{"id": 3, "type": "procedural", "question": "RecursiveCharacterTextSplitter 是怎么一步步拆分的？", "expect_source": "RecursiveCharacterTextSplitter", "expect_keywords": ["分隔符", "拆分"]}
+{"id": 4, "type": "factual", "question": "Docker 的数据卷有哪些类型？", "expect_source": "Docker使用手册", "expect_keywords": ["卷", "命名卷"]}
+{"id": 5, "type": "factual", "question": "etcd 在 Milvus 架构里承担什么职责？", "expect_source": "Milvus", "expect_keywords": ["元数据"]}
+{"id": 6, "type": "reasoning", "question": "为什么 Milvus 单机版必须配 MinIO？", "expect_source": "单实例docker配置说明", "expect_keywords": ["MinIO"]}
+{"id": 7, "type": "factual", "question": "Runnable 协议的 invoke/batch/stream 有什么区别？", "expect_source": "Runnable协议与链", "expect_keywords": ["Runnable"]}
+{"id": 8, "type": "factual", "question": "IVF_FLAT 索引适合什么场景？", "expect_source": "Milvus 2.6", "expect_keywords": ["IVF"]}
+{"id": 9, "type": "factual", "question": "本次实训的考核成绩是怎么构成的？", "expect_source": "企业项目实训方案", "expect_keywords": ["理论", "项目"]}
+{"id": 10, "type": "procedural", "question": "docker-compose 部署 Redis 集群要改哪些配置？", "expect_source": "Redis 集群", "expect_keywords": ["cluster"]}
+{"id": 11, "type": "paraphrase", "question": "文本切得太大块，检索的时候会有什么毛病", "expect_source": "RecursiveCharacterTextSplitter", "expect_keywords": ["chunk_size"]}
+{"id": 12, "type": "paraphrase", "question": "链式调用是个啥意思", "expect_source": "Runnable协议与链", "expect_keywords": ["Runnable"]}
+{"id": 13, "type": "paraphrase", "question": "容器和镜像到底是什么关系", "expect_source": "Docker使用手册", "expect_keywords": ["镜像"]}
+{"id": 14, "type": "paraphrase", "question": "装好 Milvus 之后怎么在图形界面里看里面的数据", "expect_source": "单实例docker配置说明", "expect_keywords": ["Attu"]}
+{"id": 15, "type": "paraphrase", "question": "数据卷和绑定挂载有什么差别", "expect_source": "Docker使用手册", "expect_keywords": ["绑定挂载"]}
+{"id": 16, "type": "should_refuse", "question": "张三同学这次实训的考核成绩是多少？", "expect_source": null, "expect_keywords": [], "probe": ["张三", "实训成绩"]}
+{"id": 17, "type": "should_refuse", "question": "2026 年考研数学的新大纲有哪些变化？", "expect_source": null, "expect_keywords": [], "probe": ["考研"]}
+{"id": 18, "type": "should_refuse", "question": "量子计算的量子纠缠原理是什么？", "expect_source": null, "expect_keywords": [], "probe": ["量子"]}
+{"id": 19, "type": "should_refuse", "question": "Redis RedLock 分布式锁的容错证明是什么？", "expect_source": null, "expect_keywords": [], "probe": ["RedLock"]}
+{"id": 20, "type": "should_refuse", "question": "MySQL 的三级模式具体怎么定义？", "expect_source": null, "expect_keywords": [], "probe": ["三级模式"]}
+{"id": 21, "type": "routing", "question": "按第三章的知识点生成一份课堂测验", "expect_skill": "exam-paper"}
+{"id": 22, "type": "routing", "question": "把 Milvus 的存算分离整理成一份讲义", "expect_skill": "lecture-note"}
+{"id": 23, "type": "routing", "question": "列一下 Docker 数据卷的考点", "expect_skill": "knowledge-extract"}
+{"id": 24, "type": "routing", "question": "给我写个教案", "expect_skill": "lesson-plan", "expect_missing": true}
+{"id": 25, "type": "routing", "question": "今天下午天气怎么样", "expect_skill": "none"}
+{"id": 26, "type": "routing", "question": "帮我把这份简历改一下", "expect_skill": "none"}
+{"id": 27, "type": "tool_error", "question": "count_chapter_words 传入不存在的文件", "tool": "count_chapter_words", "args": {"chapter_file": "不存在的章节.md"}, "expect": "json_error"}
+{"id": 28, "type": "tool_error", "question": "read_chapter 传入空关键词", "tool": "read_chapter", "args": {"file_name": "Runnable协议与链.md", "keyword": ""}, "expect": "json_error"}
+{"id": 29, "type": "tool_error", "question": "read_chapter 传入目录穿越路径", "tool": "read_chapter", "args": {"file_name": "../../etc/passwd", "keyword": "root"}, "expect": "json_error"}
+{"id": 30, "type": "tool_error", "question": "chapter_stats 传入空文件名", "tool": "chapter_stats", "args": {"file_name": ""}, "expect": "json_error"}
