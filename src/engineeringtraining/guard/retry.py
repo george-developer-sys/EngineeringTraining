@@ -5,6 +5,7 @@
 """
 
 import functools
+import inspect
 import logging
 import time
 
@@ -16,7 +17,6 @@ from engineeringtraining.guard.exceptions import (
     DataError,
     ModelError,
     ParseError,
-    RetrievalError,
     describe,
 )
 
@@ -35,9 +35,17 @@ def setup_logging(filename: str = "agent.log") -> None:
 
 
 def resilient(func=None, *, retries: int = 3, base_delay: float = 2.0, max_delay: float = 30.0):
-    """限流/超时按指数退避重试；解析失败追加约束后重试。其他异常直接上抛。"""
+    """限流/超时按指数退避重试；解析失败时若目标函数接受 `retry_hint` 参数则追加提示后重试。
+
+    其他异常直接上抛——不该重试的（配置错、数据错）重试只会拖慢失败。
+    """
 
     def deco(f):
+        sig = inspect.signature(f)
+        accepts_hint = "retry_hint" in sig.parameters or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+
         @functools.wraps(f)
         def wrapper(*args, **kwargs):
             last: Exception | None = None
@@ -49,8 +57,9 @@ def resilient(func=None, *, retries: int = 3, base_delay: float = 2.0, max_delay
                     log.warning("模型限流/超时 %s 第 %d 次：%s", f.__name__, attempt, e)
                 except ParseError as e:
                     last = e
-                    kwargs["retry_hint"] = f"上次输出不符合要求（{e}），请严格按要求的结构重新输出。"
                     log.warning("解析失败 %s 第 %d 次：%s", f.__name__, attempt, e)
+                    if accepts_hint:
+                        kwargs["retry_hint"] = f"上次输出不符合要求（{e}），请严格按要求的结构重新输出。"
                 if attempt < retries:
                     time.sleep(min(base_delay * (2 ** (attempt - 1)), max_delay))
             raise last if last else RuntimeError("unreachable")

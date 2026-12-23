@@ -13,6 +13,7 @@ API 调用超过 100 次。现在改成**一次性把 153 条向量拉到本地�
 """
 
 import datetime as dt
+import json
 import time
 import warnings
 
@@ -20,7 +21,7 @@ import numpy as np
 from langchain_core.prompts import ChatPromptTemplate
 from pymilvus import MilvusClient
 
-from engineeringtraining.config import COLLECTION, DOCS_DIR, MILVUS_URI, get_embeddings, get_llm
+from engineeringtraining.config import COLLECTION, DOCS_DIR, MILVUS_URI, OUTPUT_DIR, get_embeddings, get_llm
 from engineeringtraining.rag.loaders import load_all
 from engineeringtraining.rag.rag_chain import render_context
 from engineeringtraining.rag.selftest import CASES
@@ -64,11 +65,30 @@ QUERY_REWRITE = ChatPromptTemplate.from_messages(
 _emb_cache: dict[str, list[float]] = {}
 _rw_cache: dict[str, str] = {}
 
+# 磁盘缓存：改写与嵌入都很贵（进程级冷启动各 ~42 秒，个别请求还会触发 60 秒超时重试），
+# 缓存后重跑本实验只需几秒
+CACHE = OUTPUT_DIR / "cache_tune.json"
+
+
+def load_cache() -> None:
+    global _emb_cache, _rw_cache
+    if CACHE.exists():
+        data = json.loads(CACHE.read_text(encoding="utf-8"))
+        _emb_cache = data.get("emb", {})
+        _rw_cache = data.get("rw", {})
+        print(f"载入缓存：{len(_emb_cache)} 条嵌入、{len(_rw_cache)} 条改写")
+
+
+def save_cache() -> None:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    CACHE.write_text(json.dumps({"emb": _emb_cache, "rw": _rw_cache}, ensure_ascii=False), encoding="utf-8")
+
 
 def embed(text: str) -> list[float]:
     if text not in _emb_cache:
         _emb_cache[text] = get_embeddings().embed_query(text)
         time.sleep(0.1)  # 轻微节流，避开限流
+        save_cache()
     return _emb_cache[text]
 
 
@@ -77,6 +97,7 @@ def rewrite(question: str) -> str:
         _rw_cache[question] = get_llm().invoke(
             QUERY_REWRITE.format_messages(question=question)
         ).content.strip().strip('"')
+        save_cache()
     return _rw_cache[question]
 
 
@@ -115,6 +136,7 @@ class LocalIndex:
         return [(Chunk(self.meta[int(i)]), float(sims[i])) for i in np.argsort(-sims)[:k]]
 
 
+load_cache()
 index = LocalIndex()
 
 _docs, _ = load_all(verbose=False)
@@ -195,7 +217,7 @@ def threshold_analysis():
     allsc = [s for q, *_ in VALID_CASES for _, s in index.search(q, k=5)]
     arr = np.array(sorted(allsc))
     table = [(thr, int((arr >= thr).sum()), len(arr), round(float((arr >= thr).mean()), 2))
-             for thr in (0.5, 0.6, 0.7, 0.75, 0.8)]
+             for thr in (0.5, 0.55, 0.6, 0.65, 0.7, 0.75)]
     dist = {
         "min": round(float(arr.min()), 3),
         "p10": round(float(np.quantile(arr, 0.1)), 3),
@@ -206,6 +228,61 @@ def threshold_analysis():
     return dist, table
 
 
+def prepare() -> None:
+    """按主机分批完成所有远程调用。
+
+    实测：本机对同一 API 主机的连续调用只有首连约 42 秒（DNS 返回 AAAA 记录但 IPv6 链路
+    不通，每候选地址白等 21 秒才回落 IPv4）；**但一旦在 deepseek 与 dashscope 两主机之间
+    交替，每次调用都会退化成 42 秒**。所以这里严格分组：先做完全部查询改写（LLM 主机），
+    再做完整部嵌入（百炼主机），之后的检索全部走本地 numpy，拒答判定再回到 LLM 主机。
+    混着跑本实验的 36 次调用要 25 分钟，分组后约 100 秒。
+    """
+    t0 = time.time()
+    todo = [q for q, *_ in VALID_CASES if q not in _rw_cache] + [q for q, _ in VALID_REFUSE if q not in _rw_cache]
+    print(f"阶段1 查询改写（LLM 主机）：待处理 {len(todo)} 条", flush=True)
+    for n, q in enumerate(todo, 1):
+        rewrite(q)
+        print(f"  rw {n}/{len(todo)}  累计 %.0fs" % (time.time() - t0), flush=True)
+
+    need = {q for q, *_ in VALID_CASES} | {q for q, _ in VALID_REFUSE} | set(_rw_cache.values())
+    todo = [t for t in need if t not in _emb_cache]
+    t1 = time.time()
+    print(f"\n阶段2 文本嵌入（百炼主机）：待处理 {len(todo)} 条", flush=True)
+    for n, t in enumerate(todo, 1):
+        embed(t)
+        print(f"  emb {n}/{len(todo)}  累计 %.0fs" % (time.time() - t1), flush=True)
+
+
+def separation() -> dict:
+    """相关块与无关块的原始余弦分布——决定阈值能不能用。全部本地计算，零 API。"""
+    pos, neg = [], []
+    for q, expect, _ in VALID_CASES:
+        for d, s in index.search(q, k=len(index.meta)):
+            (pos if expect in d.metadata["source"] else neg).append(s)
+    pos, neg = np.array(pos), np.array(neg)
+    return {
+        "pos_n": len(pos), "neg_n": len(neg),
+        "pos_min": round(float(pos.min()), 3), "pos_p10": round(float(np.quantile(pos, .1)), 3),
+        "pos_median": round(float(np.median(pos)), 3), "pos_p90": round(float(np.quantile(pos, .9)), 3),
+        "neg_median": round(float(np.median(neg)), 3), "neg_p90": round(float(np.quantile(neg, .9)), 3),
+        "neg_max": round(float(neg.max()), 3),
+        "table": [(t, round(float((pos >= t).mean()) * 100, 1), round(float((neg < t).mean()) * 100, 1))
+                  for t in (0.45, 0.5, 0.55, 0.6, 0.65, 0.7)],
+    }
+
+
+def top1_gate() -> dict:
+    """对 Top1 分数设门限的效果：这是可用的那个杠杆，与逐块阈值不同。"""
+    fact = [index.search(q, k=1)[0][1] for q, *_ in VALID_CASES]
+    refu = [index.search(q, k=1)[0][1] for q, _ in VALID_REFUSE]
+    return {
+        "fact_min": round(min(fact), 3), "fact_median": round(float(np.median(fact)), 3),
+        "refu_max": round(max(refu), 3), "refu_median": round(float(np.median(refu)), 3),
+        "table": [(g, sum(1 for s in fact if s < g), len(fact),
+                   sum(1 for s in refu if s < g), len(refu)) for g in (0.50, 0.55, 0.60, 0.65, 0.70)],
+    }
+
+
 def main() -> None:
     print(f"有效用例 {len(VALID_CASES)}（原 {len(CASES) + len(HARD_CASES)}），剔除 {len(invalid_cases)}")
     for q, _, why in invalid_cases:
@@ -214,8 +291,14 @@ def main() -> None:
     for q, why in invalid_refuse:
         print(f"  剔除拒答用例：{q} —— {why}")
 
+    prepare()
+
     dist, thr_table = threshold_analysis()
-    print(f"相关度分数分布：{dist}", flush=True)
+    sep = separation()
+    gate = top1_gate()
+    print(f"Top5 分数分布：{dist}", flush=True)
+    print(f"分离度：相关块中位 {sep['pos_median']} vs 无关块中位 {sep['neg_median']}", flush=True)
+    print(f"Top1 门限：正常题最低 {gate['fact_min']}，拒答题最高 {gate['refu_max']}", flush=True)
 
     results = []
     for name, k, dd, rw in CONFIGS:
@@ -271,25 +354,57 @@ def main() -> None:
         "`hit` 判定口径：期望文件名出现在 Top-k **原始召回**中（去重只影响注入的上下文，"
         "不改变召回率本身的度量）。",
         "",
-        "## 三、score_threshold 为什么没用（实测数据）",
+        "## 三、分数标度与阈值可用性（实测）",
         "",
-        f"全部有效用例的 Top-5 共 {dist['n']} 个分数，分布："
-        f"**min {dist['min']} / p10 {dist['p10']} / 中位 {dist['median']} / max {dist['max']}**。",
+        "### 3.1 先统一标度",
         "",
-        "| 阈值 | 保留块数 | 总块数 | 保留比例 |",
-        "|---|---|---|---|",
+        "实测 `langchain-milvus 0.4.0` 在 COSINE 度量下两个接口给的分数不同：",
+        "",
+        "- `similarity_search_with_score` → **原始余弦**（如 0.657）；",
+        "- `similarity_search_with_relevance_scores` → **`(1+cos)/2`**（同一结果给 0.829）。",
+        "",
+        f"本文全部使用原始余弦。Top-5 的 {dist['n']} 个分数分布："
+        f"min {dist['min']} / p10 {dist['p10']} / 中位 {dist['median']} / max {dist['max']}。"
+        "早期版本误用后一种标度，得出“分数全挤在 0.7 以上、阈值无法使用”的错误结论。",
+        "",
+        "### 3.2 逐块绝对阈值：不可用",
+        "",
+        f"把全部 {len(index.meta)} 块按“是否属于该题的期望文件”分组："
+        f"相关块 n={sep['pos_n']}（min {sep['pos_min']} / p10 {sep['pos_p10']} / 中位 {sep['pos_median']} / p90 {sep['pos_p90']}），"
+        f"无关块 n={sep['neg_n']}（中位 {sep['neg_median']} / p90 {sep['neg_p90']} / max {sep['neg_max']}）。",
+        "",
+        "| 阈值 | 相关块保留率 | 无关块滤除率 |",
+        "|---|---|---|",
     ]
-    for thr, kept, total, ratio in thr_table:
-        doc.append(f"| {thr} | {kept} | {total} | {ratio:.0%} |")
+    for t, pk, nk in sep["table"]:
+        doc.append(f"| {t} | {pk}% | {nk}% |")
     doc += [
         "",
-        "结论：`text-embedding-v4` + COSINE 在这份中文短块语料上，"
-        "**无关块与相关块的分数几乎不分开**（全挤在 0.7 以上）。因此",
+        f"两组分布有中位差（{sep['pos_median']} vs {sep['neg_median']}），但**重叠严重**："
+        "任何能滤掉多数噪声块的阈值都会同时砍掉一半以上相关块，"
+        "所以不能用逐块 `score_threshold` 实现“检索为空即拒答”。",
         "",
-        "- 阈值取 0.55 一条都滤不掉，等于没加；",
-        "- 阈值取 0.8 会连同正确命中一起砍掉；",
-        "- 所以\u201c检索为空即拒答\u201d这条兜底**不能依赖阈值触发**，"
-        "只能靠\u201c把资料交给模型判断是否切题\u201d，或后续引入重排序模型才有可用分离度。",
+        "### 3.3 对 Top1 设门限：可用，已实现",
+        "",
+        f"正常问题 Top1 最低 {gate['fact_min']}（中位 {gate['fact_median']}），"
+        f"应拒答问题 Top1 最高 {gate['refu_max']}（中位 {gate['refu_median']}）——分离度足够。",
+        "",
+        "| 门限 | 误杀正常题 | 拦下应拒答题 |",
+        "|---|---|---|",
+    ]
+    for g, fk, ft, rk, rt in gate["table"]:
+        doc.append(f"| {g} | {fk}/{ft} | {rk}/{rt} |")
+    g55 = gate["table"][1]
+    doc += [
+        "",
+        f"选定 **gate = 0.55**（`rag.store.WEAK_GATE`）：误杀 {g55[1]}/{g55[2]} 条正常题，"
+        f"拦下 {g55[3]}/{g55[4]} 条应拒答题。已落地在 `store.search_with_gate()` 与 "
+        "`rag_chain.answer()`：低于门限直接返回拒答话术、不进模型，既省一次调用也堵住硬编。",
+        "",
+        "唯一漏网的是“张三同学这次实训的考核成绩”（Top1 0.611），因为“实训成绩”"
+        "确实在语料里。这类要靠内容层判否而非分数层，所以答案约束 Prompt 仍保留。",
+        "",
+        "## 四、逐条明细（选定 C4）",
         "",
         "## 四、逐条明细（选定 C4）",
         "",

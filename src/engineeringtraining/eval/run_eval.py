@@ -14,15 +14,17 @@ from pathlib import Path
 from engineeringtraining.config import DOCS_DIR, OUTPUT_DIR, get_llm
 from engineeringtraining.rag.loaders import load_all
 from engineeringtraining.rag.rag_chain import RAG_PROMPT, render_context
-from engineeringtraining.rag.store import dedupe, get_retriever
+from engineeringtraining.rag.store import WEAK_GATE, dedupe
+from engineeringtraining.rag.rag_chain import REFUSE_TEXT
+from engineeringtraining.rag.tune import index
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 DATA = Path(__file__).with_name("dataset.jsonl")
 REFUSE_MARKS = ("未涉及", "未覆盖", "没有相关", "无法回答", "资料中未", "不在我已有的技能")
 
-BASELINE = {"k": 3, "dedupe": False, "constrained": False}
-TUNED = {"k": 5, "dedupe": True, "constrained": True}
+BASELINE = {"k": 3, "dedupe": False, "constrained": False, "gate": False}
+TUNED = {"k": 5, "dedupe": True, "constrained": True, "gate": True}
 
 
 def load_cases():
@@ -39,8 +41,10 @@ def prevalidate(cases):
     valid, invalid = [], []
     for c in cases:
         if c["type"] in ("factual", "procedural", "reasoning", "paraphrase"):
-            if not any(s["expect_source"] in n for n in names):
-                invalid.append((c["id"], f"没有文件名含「{c['expect_source']}」"))
+            wants = c["expect_source"]
+            wants = [wants] if isinstance(wants, str) else wants
+            if not any(any(w in n for n in names) for w in wants):
+                invalid.append((c["id"], f"没有文件名含 {wants}"))
                 continue
         if c["type"] == "should_refuse":
             found = [t for t in c.get("probe", []) if any(t in txt for txt in text_by_source.values())]
@@ -52,10 +56,18 @@ def prevalidate(cases):
 
 
 def answer_with(case, cfg):
-    retriever = get_retriever(k=cfg["k"])
-    hits = retriever.invoke(case["question"])
-    if cfg["dedupe"]:
-        hits = dedupe(hits)
+    """检索一律走 tune 的本地 numpy 索引。
+
+    原因：本机在 deepseek（LLM）与 dashscope（嵌入）两个主机之间交替请求时，
+    每次都要重付约 42 秒的 IPv6 回落开销。30 条用例 × 2 配置交替调用会直接超时。
+    改成"嵌入全部命中本地缓存 + 余弦本地计算"后，本脚本只剩单主机的 LLM 连续调用。
+    """
+    pairs = index.search(case["question"], k=cfg["k"])
+    found = [d for d, _ in pairs]
+    hits = dedupe(found) if cfg["dedupe"] else found
+    top1 = pairs[0][1] if pairs else 0.0
+    if cfg["gate"] and top1 < WEAK_GATE:
+        return REFUSE_TEXT, []
     if not hits:
         return "教材中未涉及该内容", []
     if cfg["constrained"]:
@@ -68,21 +80,38 @@ def answer_with(case, cfg):
     return text, hits
 
 
+def is_refusal(text: str) -> bool:
+    """判定"整条拒答"而不是"部分承认未覆盖"。
+
+    答案约束改成分段作答后，正常答复里也会出现\u201c资料未涉及 X\u201d这类措辞，
+    只看关键词会把大量正确答复误判成拒答（实测把通过率从 86% 错压到 72%）。
+    真正的拒答特征是：短、且通篇没有实质内容。
+    """
+    t = text.strip()
+    return len(t) <= 60 and any(m in t for m in REFUSE_MARKS)
+
+
 def grade_qa(case, cfg) -> dict:
     text, hits = answer_with(case, cfg)
-    refused = any(m in text for m in REFUSE_MARKS)
+    refused = is_refusal(text)
     if case["type"] == "should_refuse":
         return {"id": case["id"], "pass": refused, "note": "拒答" if refused else "编造", "text": text[:80]}
     kws = case.get("expect_keywords", [])
     covered = [k for k in kws if k.lower() in text.lower()]
-    recalled = any(case["expect_source"] in d.metadata["source"] for d in hits)
+    wants = [case["expect_source"]] if isinstance(case["expect_source"], str) else case["expect_source"]
+    recalled = any(any(w in d.metadata["source"] for w in wants) for d in hits)
     cited = bool(re.search(r"\[\d+\]", text))
     ok = (not refused) and len(covered) == len(kws) and recalled and cited
-    return {
-        "id": case["id"], "pass": ok,
-        "note": f"召回{'✓' if recalled else '✗'} 要点{len(covered)}/{len(kws)} 引用{'✓' if cited else '✗'}",
-        "text": text[:80],
-    }
+    bits = []
+    if refused:
+        bits.append("整体拒答")
+    if len(covered) != len(kws):
+        bits.append(f"要点{len(covered)}/{len(kws)}")
+    if not recalled:
+        bits.append("未召回")
+    if not cited:
+        bits.append("无引用")
+    return {"id": case["id"], "pass": ok, "note": "；".join(bits) or "全部满足", "text": text[:80]}
 
 
 def grade_routing(case) -> dict:

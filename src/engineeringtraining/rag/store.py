@@ -67,3 +67,31 @@ def location(doc) -> str:
     if page is not None and int(page) >= 0:
         return f"{doc.metadata['source']} 第{page}页"
     return doc.metadata["source"]
+
+
+# 拒答门限：Top1 原始余弦相似度低于此值就视为"知识库没有相关内容"。
+# 取值依据见 docs/召回测试记录.md §三——实测 gate=0.55 与 0.60 都能拦下 4/5 条应拒答问题，
+# 而 0.65 起就会误杀正常问题（5/18）。这里取偏保守的 0.55。注意这是**对 Top1 的绝对门限**，
+# 不是对每个块做阈值过滤（后者不可用，相关块中位 0.490 与无关块 0.296 重叠严重）。
+WEAK_GATE = 0.55
+
+
+def raw_cosine(vs, query: str, k: int = 5) -> list[tuple]:
+    """取**原始余弦**分数。
+
+    实测 langchain-milvus 0.4.0 在 COSINE 度量下：
+      - `similarity_search_with_score` 返回的就是余弦本身（0.688 这种量级）；
+      - `similarity_search_with_relevance_scores` 返回的是 `(1 + cos) / 2`
+        （同一结果给 0.844），标度被压缩了一半。
+    门限与图表统一用原始余弦，避免两个标度混用。
+    """
+    return [(d, float(score)) for d, score in vs.similarity_search_with_score(query, k=k)]
+
+
+def search_with_gate(query: str, k: int = 5, gate: float = WEAK_GATE) -> tuple[list, float]:
+    """返回 (命中的块, Top1 原始余弦)。Top1 低于 gate 时返回空列表，交由上层走拒答分支。"""
+    found = raw_cosine(get_vectorstore(), query, k=k)
+    if not found:
+        return [], 0.0
+    top1 = found[0][1]
+    return ([d for d, _ in found], top1) if top1 >= gate else ([], top1)

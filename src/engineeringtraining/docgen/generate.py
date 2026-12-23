@@ -33,8 +33,9 @@ def validate_markdown(md: str) -> dict:
     }
 
 
-def generate_lecture(topic: str, k: int = 8, save: bool = True) -> dict:
-    retriever = get_retriever(k=k)
+def generate_lecture(topic: str, k: int = 8, save: bool = True, retriever=None) -> dict:
+    # 传入 retriever 可切换到本地等价索引（实验用），默认走 Milvus
+    retriever = retriever or get_retriever(k=k)
     registry = SourceRegistry()
 
     seed_hits = dedupe(retriever.invoke(topic), max_chars=4000)

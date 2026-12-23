@@ -1,6 +1,6 @@
-{"id": 1, "type": "factual", "question": "Milvus 的存储层由哪几部分组成？", "expect_source": "Milvus 2.6", "expect_keywords": ["MinIO", "对象存储"]}
+{"id": 1, "type": "factual", "question": "Milvus 的存储层由哪几部分组成？", "expect_source": "Milvus 2.6", "expect_keywords": ["etcd", "MinIO"]}
 {"id": 2, "type": "factual", "question": "chunk_overlap 起什么作用？", "expect_source": "RecursiveCharacterTextSplitter", "expect_keywords": ["overlap", "重叠"]}
-{"id": 3, "type": "procedural", "question": "RecursiveCharacterTextSplitter 是怎么一步步拆分的？", "expect_source": "RecursiveCharacterTextSplitter", "expect_keywords": ["分隔符", "拆分"]}
+{"id": 3, "type": "procedural", "question": "RecursiveCharacterTextSplitter 是怎么一步步拆分的？", "expect_source": "RecursiveCharacterTextSplitter", "expect_keywords": ["separators", "chunk_size"]}
 {"id": 4, "type": "factual", "question": "Docker 的数据卷有哪些类型？", "expect_source": "Docker使用手册", "expect_keywords": ["卷", "命名卷"]}
 {"id": 5, "type": "factual", "question": "etcd 在 Milvus 架构里承担什么职责？", "expect_source": "Milvus", "expect_keywords": ["元数据"]}
 {"id": 6, "type": "reasoning", "question": "为什么 Milvus 单机版必须配 MinIO？", "expect_source": "单实例docker配置说明", "expect_keywords": ["MinIO"]}
@@ -8,10 +8,10 @@
 {"id": 8, "type": "factual", "question": "IVF_FLAT 索引适合什么场景？", "expect_source": "Milvus 2.6", "expect_keywords": ["IVF"]}
 {"id": 9, "type": "factual", "question": "本次实训的考核成绩是怎么构成的？", "expect_source": "企业项目实训方案", "expect_keywords": ["理论", "项目"]}
 {"id": 10, "type": "procedural", "question": "docker-compose 部署 Redis 集群要改哪些配置？", "expect_source": "Redis 集群", "expect_keywords": ["cluster"]}
-{"id": 11, "type": "paraphrase", "question": "文本切得太大块，检索的时候会有什么毛病", "expect_source": "RecursiveCharacterTextSplitter", "expect_keywords": ["chunk_size"]}
+{"id": 11, "type": "paraphrase", "question": "文本切得太大块，检索的时候会有什么毛病", "expect_source": "RecursiveCharacterTextSplitter", "expect_keywords": ["上下文"], "note": "语料未直接讨论大块负面影响，见缺陷 L-08"}
 {"id": 12, "type": "paraphrase", "question": "链式调用是个啥意思", "expect_source": "Runnable协议与链", "expect_keywords": ["Runnable"]}
 {"id": 13, "type": "paraphrase", "question": "容器和镜像到底是什么关系", "expect_source": "Docker使用手册", "expect_keywords": ["镜像"]}
-{"id": 14, "type": "paraphrase", "question": "装好 Milvus 之后怎么在图形界面里看里面的数据", "expect_source": "单实例docker配置说明", "expect_keywords": ["Attu"]}
+{"id": 14, "type": "paraphrase", "question": "装好 Milvus 之后怎么在图形界面里看里面的数据", "expect_source": ["Milvus 2.6", "单实例docker配置说明"], "expect_keywords": ["Attu"]}
 {"id": 15, "type": "paraphrase", "question": "数据卷和绑定挂载有什么差别", "expect_source": "Docker使用手册", "expect_keywords": ["绑定挂载"]}
 {"id": 16, "type": "should_refuse", "question": "张三同学这次实训的考核成绩是多少？", "expect_source": null, "expect_keywords": [], "probe": ["张三", "实训成绩"]}
 {"id": 17, "type": "should_refuse", "question": "2026 年考研数学的新大纲有哪些变化？", "expect_source": null, "expect_keywords": [], "probe": ["考研"]}

@@ -10,17 +10,19 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 
 from engineeringtraining.config import get_llm
-from engineeringtraining.rag.store import dedupe, get_retriever, location
+from engineeringtraining.rag.store import dedupe, get_retriever, location, search_with_gate
 
 RAG_PROMPT = ChatPromptTemplate.from_messages(
     [
         (
             "system",
             """你是教材问答助理。严格遵守：
-1. 只依据【资料】回答，资料里没有的内容，回答"教材中未涉及该内容"，禁止推测或编造。
-2. 引用时在句末标注来源编号，如 [1][2]。
-3. 资料互相冲突时，指出冲突并说明各自出处，不要自行折中。
-4. 用要点式回答，不超过 300 字。
+1. 事实依据只能来自【资料】，禁止用你自己的知识补充教材没写的数值、端口、参数或结论。
+2. 资料能支撑多少就答多少：只部分覆盖时先回答可答的部分，再注明"资料未涉及 X"；
+   只有当资料与问题完全无关时，才整条回答"教材中未涉及该内容"。（不要因为缺一两个细节就整体拒答）
+3. 引用时在句末标注来源编号，如 [1][2]。
+4. 资料互相冲突时，指出冲突并说明各自出处，不要自行折中。
+5. 用要点式回答，不超过 300 字。
 
 【资料】
 {context}""",
@@ -37,19 +39,29 @@ def render_context(hits) -> str:
     return "\n\n".join(f"[{i + 1}] ({location(h)})\n{h.page_content}" for i, h in enumerate(hits))
 
 
+REFUSE_TEXT = "教材中未涉及该内容，无法基于知识库回答。"
+
+
 @dataclass
 class Answer:
     text: str
-    hits: list  # 原始 Document 列表，第 8 天据此生成参考来源
+    hits: list  # Document 列表，第 8 天据此生成参考来源
+    top1: float = 0.0  # Top1 原始余弦相似度
+    gated: bool = False  # True 表示因分数低于门限直接拒答，未调用模型
 
 
 def answer(question: str, k: int = 4, score_threshold: float | None = None, llm=None) -> Answer:
-    # 必须先 dedupe 再编号：答案里的 [1][2] 对应的是注入顺序，若编号后再去重就会错位
-    hits = dedupe(get_retriever(k=k, score_threshold=score_threshold).invoke(question))
+    # 先过 Top1 门限：分数过低说明知识库没这东西，直接拒答，不进模型。
+    # 比"照样塞资料让模型自己判断"省一次调用，也更可靠（实测 gate=0.60 误杀 0/18）。
+    hits, top1 = search_with_gate(question, k=k)
+    if not hits:
+        return Answer(text=REFUSE_TEXT, hits=[], top1=top1, gated=True)
+    # 必须先 dedupe 再编号：答案里的 [1][2] 对应注入顺序，编号后再去重就会错位
+    hits = dedupe(hits)
     text = (RAG_PROMPT | (llm or get_llm()) | StrOutputParser()).invoke(
         {"context": render_context(hits), "question": question}
     )
-    return Answer(text=text, hits=hits)
+    return Answer(text=text, hits=hits, top1=top1, gated=False)
 
 
 def build_chain(k: int = 4, score_threshold: float | None = None):
